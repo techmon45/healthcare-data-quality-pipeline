@@ -1,0 +1,32 @@
+# Environment
+.env
+*.json
+!pyproject.toml
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+
+# dbt
+dbt/target/
+dbt/dbt_packages/
+dbt/logs/
+
+# Airflow
+airflow/logs/
+airflow/airflow.db
+
+# GCP credentials
+*-key.json
+gcp-key.json
+secrets/
+
+# Great Expectations
+great_expectations/.ge_store_backend_id
+great_expectations/uncommitted/
+
+# IDE
+.vscode/
+.idea/

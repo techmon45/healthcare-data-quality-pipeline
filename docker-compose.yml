@@ -1,0 +1,92 @@
+version: '3.8'
+
+# ─────────────────────────────────────────────
+# Shared Airflow config (applied to all airflow services)
+# ─────────────────────────────────────────────
+x-airflow-common: &airflow-common
+  build: .
+  env_file: .env
+  environment:
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres:5432/airflow
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY}
+    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY}
+  volumes:
+    - ./airflow/dags:/app/airflow/dags
+    - ./airflow/plugins:/app/airflow/plugins
+    - ./ingestion:/app/ingestion
+    - ./dbt:/app/dbt
+    - airflow_logs:/app/airflow/logs
+    # Mount GCP service account key (set path in .env)
+    - ${GOOGLE_APPLICATION_CREDENTIALS_PATH}:/secrets/gcp-key.json:ro
+  environment:
+    GOOGLE_APPLICATION_CREDENTIALS: /secrets/gcp-key.json
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  # ───────────────────────────────────────────
+  # Metadata database for Airflow
+  # ───────────────────────────────────────────
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ───────────────────────────────────────────
+  # One-time init: db migrate + create admin user
+  # ───────────────────────────────────────────
+  airflow-init:
+    <<: *airflow-common
+    command: >
+      bash -c "
+        airflow db migrate &&
+        airflow users create
+          --username admin
+          --password admin
+          --firstname Admin
+          --lastname User
+          --role Admin
+          --email admin@example.com
+      "
+    restart: on-failure
+
+  # ───────────────────────────────────────────
+  # Airflow web UI  →  http://localhost:8080
+  # ───────────────────────────────────────────
+  airflow-webserver:
+    <<: *airflow-common
+    command: airflow webserver
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # ───────────────────────────────────────────
+  # Airflow scheduler (triggers DAG runs)
+  # ───────────────────────────────────────────
+  airflow-scheduler:
+    <<: *airflow-common
+    command: airflow scheduler
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  airflow_logs:
